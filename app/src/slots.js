@@ -12,6 +12,7 @@ const VEHICLE_TYPES = ["Gas", "Hybrid", "EV"];
 const OPEN_HOUR = 8;
 const CLOSE_HOUR = 17;
 const SERVICE_BAYS_PER_HOUR = 4;
+const CHARGING_BAYS_PER_HOUR = 2;
 
 function isValidDate(date) {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
@@ -49,10 +50,10 @@ function hourLabel(hour) {
 }
 
 /**
- * Returns hourly slots for a date with remaining service-bay capacity.
+ * Returns hourly service capacity and, for EVs, independent charging capacity.
  * @param {string} date YYYY-MM-DD
  * @param {string} vehicleType Gas | Hybrid | EV
- * @param {Array<{date:string,time:string}>} bookings existing bookings
+ * @param {Array<{date:string,time:string,evCharging?:boolean}>} bookings existing bookings
  */
 function getSlots(date, vehicleType, bookings = []) {
   if (!isValidDate(date)) throw new BookingError("date must be YYYY-MM-DD");
@@ -65,9 +66,15 @@ function getSlots(date, vehicleType, bookings = []) {
   const slots = [];
   for (let hour = OPEN_HOUR; hour < CLOSE_HOUR; hour++) {
     const time = hourLabel(hour);
-    const booked = bookings.filter((b) => b.date === date && b.time === time).length;
-    const remaining = Math.max(0, SERVICE_BAYS_PER_HOUR - booked);
-    slots.push({ time, available: remaining > 0, remaining });
+    const booked = bookings.filter((b) => b.date === date && b.time === time);
+    const remaining = Math.max(0, SERVICE_BAYS_PER_HOUR - booked.length);
+    const slot = { time, available: remaining > 0, remaining };
+    if (vehicleType === "EV") {
+      const charging = booked.filter((b) => b.evCharging === true).length;
+      slot.evChargingRemaining = Math.max(0, CHARGING_BAYS_PER_HOUR - charging);
+      slot.evChargingAvailable = slot.evChargingRemaining > 0;
+    }
+    slots.push(slot);
   }
   return { date, vehicleType, open: true, slots };
 }
@@ -78,6 +85,7 @@ module.exports = {
   OPEN_HOUR,
   CLOSE_HOUR,
   SERVICE_BAYS_PER_HOUR,
+  CHARGING_BAYS_PER_HOUR,
   BookingError,
   isValidDate,
   listServices,
