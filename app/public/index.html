@@ -16,6 +16,7 @@
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
     label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
     input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+    input[type="checkbox"] { width: auto; margin-right: 6px; }
     .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 8px; }
     .slot { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; text-align: center; font: inherit; }
     .slot small { display: block; color: var(--muted); font-size: 11px; }
@@ -60,6 +61,10 @@
         </div>
       </div>
 
+      <div id="ev-charging-option" hidden>
+        <label for="evCharging"><input id="evCharging" name="evCharging" type="checkbox" />Reserve EV charging bay</label>
+      </div>
+
       <label>Available times</label>
       <div class="slots" id="slots"><span class="muted">Pick a date to see times.</span></div>
 
@@ -71,6 +76,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     let selectedTime = null;
+    let slotsRequest = 0;
 
     async function api(url, options) {
       const res = await fetch(url, options);
@@ -87,11 +93,14 @@
     }
 
     async function loadSlots() {
+      const request = ++slotsRequest;
       selectedTime = null;
       updateSubmit();
       const date = $("date").value;
+      $("slots").innerHTML = '<span class="muted">Pick a date to see times.</span>';
       if (!date) return;
       const data = await api(`/api/slots?date=${date}&vehicleType=${$("vehicleType").value}`);
+      if (request !== slotsRequest) return;
       if (!data.open) {
         $("slots").innerHTML = '<span class="muted">Closed on Sundays — please pick another day.</span>';
         return;
@@ -101,9 +110,12 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "slot";
-        btn.disabled = !slot.available;
+        btn.disabled = !slot.available || ($("evCharging").checked && !slot.evChargingAvailable);
         btn.setAttribute("aria-pressed", "false");
         btn.innerHTML = `${slot.time}<small>${slot.remaining} bays left</small>`;
+        if (data.vehicleType === "EV") {
+          btn.innerHTML += `<small>${slot.evChargingRemaining} chargers left</small>`;
+        }
         btn.addEventListener("click", () => {
           document.querySelectorAll(".slot").forEach((b) => b.setAttribute("aria-pressed", "false"));
           btn.setAttribute("aria-pressed", "true");
@@ -118,8 +130,18 @@
       $("submit").disabled = !selectedTime;
     }
 
-    $("vehicleType").addEventListener("change", async () => { await loadServices(); await loadSlots(); });
-    $("date").addEventListener("change", loadSlots);
+    function showError(err) {
+      $("message").className = "err";
+      $("message").textContent = err.message;
+    }
+
+    $("vehicleType").addEventListener("change", async () => {
+      $("ev-charging-option").hidden = $("vehicleType").value !== "EV";
+      $("evCharging").checked = false;
+      await Promise.all([loadServices(), loadSlots()]).catch(showError);
+    });
+    $("date").addEventListener("change", () => loadSlots().catch(showError));
+    $("evCharging").addEventListener("change", () => loadSlots().catch(showError));
 
     $("booking-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -134,19 +156,20 @@
             service: $("service").value,
             date: $("date").value,
             time: selectedTime,
+            ...($("vehicleType").value === "EV" ? { evCharging: $("evCharging").checked } : {}),
           }),
         });
         msg.className = "ok";
         msg.textContent = `Booked! Confirmation #${booking.id} — ${booking.date} at ${booking.time}.`;
+        if (booking.evCharging) msg.textContent += " EV charging bay reserved.";
         await loadSlots();
       } catch (err) {
-        msg.className = "err";
-        msg.textContent = err.message;
+        showError(err);
       }
     });
 
     $("date").valueAsDate = new Date(Date.now() + 86400000);
-    loadServices().then(loadSlots);
+    loadServices().then(loadSlots).catch(showError);
   </script>
 </body>
 </html>

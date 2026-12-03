@@ -11,9 +11,15 @@ function createBookingStore() {
       return bookings.slice();
     },
 
-    create({ date, time, service, vehicleType, customerName }) {
+    create({ date, time, service, vehicleType, customerName, evCharging }) {
       if (!customerName || typeof customerName !== "string" || !customerName.trim()) {
         throw new BookingError("customerName is required");
+      }
+      if (evCharging !== undefined && typeof evCharging !== "boolean") {
+        throw new BookingError("evCharging must be a boolean");
+      }
+      if (evCharging === true && vehicleType !== "EV") {
+        throw new BookingError("EV charging is only available for EV vehicles");
       }
       const svc = SERVICES[service];
       if (!svc) throw new BookingError(`Unknown service: ${service}`);
@@ -26,6 +32,9 @@ function createBookingStore() {
       const slot = slots.find((s) => s.time === time);
       if (!slot) throw new BookingError(`Invalid time: ${time}`);
       if (!slot.available) throw new BookingError(`No bays left at ${time}`, 409);
+      if (evCharging === true && !slot.evChargingAvailable) {
+        throw new BookingError(`No EV charging bays left at ${time}`, 409);
+      }
 
       const booking = {
         id: nextId++,
@@ -34,6 +43,7 @@ function createBookingStore() {
         service,
         vehicleType,
         customerName: customerName.trim(),
+        ...(evCharging !== undefined ? { evCharging } : {}),
       };
       bookings.push(booking);
       return booking;

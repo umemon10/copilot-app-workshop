@@ -88,3 +88,82 @@ test("booking store requires a customer name", () => {
     /customerName/
   );
 });
+
+test("EV slots track chargers independently by date and hour without changing non-EV slots", () => {
+  const bookings = [
+    { date: MONDAY, time: "09:00", evCharging: true },
+    { date: MONDAY, time: "09:00", evCharging: false },
+    { date: MONDAY, time: "09:00" },
+    { date: MONDAY, time: "10:00", evCharging: true },
+    { date: "2026-11-17", time: "09:00", evCharging: true },
+  ];
+  const slots = getSlots(MONDAY, "EV", bookings).slots;
+  assert.deepEqual(slots.find((s) => s.time === "09:00"), {
+    time: "09:00", available: true, remaining: 1,
+    evChargingRemaining: 1, evChargingAvailable: true,
+  });
+  assert.equal(slots.find((s) => s.time === "08:00").evChargingRemaining, 2);
+  for (const vehicleType of ["Gas", "Hybrid"]) {
+    assert.deepEqual(getSlots(MONDAY, vehicleType, bookings).slots[0], {
+      time: "08:00", available: true, remaining: 4,
+    });
+  }
+});
+
+test("charging reservations stop at two without consuming capacity on rejection", () => {
+  const store = createBookingStore();
+  const base = {
+    date: MONDAY, time: "09:00", service: "tire-rotation",
+    vehicleType: "EV", customerName: "Ana", evCharging: true,
+  };
+  assert.equal(store.create(base).evCharging, true);
+  store.create(base);
+  assert.throws(() => store.create(base), {
+    name: "BookingError", status: 409, message: "No EV charging bays left at 09:00",
+  });
+  assert.equal(store.all().length, 2);
+  assert.equal(store.create({ ...base, evCharging: false }).id, 3);
+  store.create({ ...base, vehicleType: "Gas", evCharging: undefined });
+  assert.throws(() => store.create({ ...base, evCharging: false }), {
+    name: "BookingError", status: 409, message: "No bays left at 09:00",
+  });
+  assert.equal(store.create({ ...base, time: "10:00" }).evCharging, true);
+  assert.equal(store.create({ ...base, date: "2026-11-17" }).evCharging, true);
+});
+
+test("free chargers do not allow booking a full service slot", () => {
+  const store = createBookingStore();
+  const base = {
+    date: MONDAY, time: "09:00", service: "tire-rotation",
+    vehicleType: "EV", customerName: "Ana",
+  };
+  for (let i = 0; i < 4; i++) store.create(base);
+  const slot = getSlots(MONDAY, "EV", store.all()).slots.find((s) => s.time === "09:00");
+  assert.equal(slot.available, false);
+  assert.equal(slot.evChargingRemaining, 2);
+  assert.equal(slot.evChargingAvailable, true);
+  assert.throws(() => store.create({ ...base, evCharging: true }), {
+    name: "BookingError", status: 409,
+  });
+});
+
+test("charging input must be boolean and charging is EV-only", () => {
+  const store = createBookingStore();
+  const base = {
+    date: MONDAY, time: "09:00", service: "tire-rotation",
+    vehicleType: "EV", customerName: "Ana",
+  };
+  for (const evCharging of ["true", "false", 1, 0, null, {}, []]) {
+    assert.throws(() => store.create({ ...base, evCharging }), {
+      name: "BookingError", status: 400, message: "evCharging must be a boolean",
+    });
+  }
+  for (const vehicleType of ["Gas", "Hybrid"]) {
+    assert.throws(() => store.create({ ...base, vehicleType, evCharging: true }), {
+      name: "BookingError", status: 400, message: "EV charging is only available for EV vehicles",
+    });
+  }
+  assert.equal(store.all().length, 0);
+  assert.equal(store.create({ ...base, evCharging: false }).evCharging, false);
+  assert.equal(Object.hasOwn(store.create(base), "evCharging"), false);
+});
