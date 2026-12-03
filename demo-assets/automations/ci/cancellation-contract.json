@@ -1,9 +1,9 @@
 {
-  "description": "Fictional API/portal compatibility fixture; not a live service contract.",
+  "description": "[DEMO] Appointment status and cancellation eligibility compatibility; synthetic fixture, never merge as-is.",
   "api": {
-    "responseFields": ["cancelDeadline", "canCancel", "cancellationReason"]
+    "responseFields": ["status", "cancelDeadline", "canCancel", "cancellationReason"]
   },
   "portal": {
-    "requiredFields": ["cancelDeadline", "canCancel", "cancellationReason"]
+    "requiredFields": ["status", "cancelDeadline", "cancelable", "cancellationReason"]
   }
 }
