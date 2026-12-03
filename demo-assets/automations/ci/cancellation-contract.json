@@ -4,6 +4,6 @@
     "responseFields": ["status", "cancelDeadline", "canCancel", "cancellationReason"]
   },
   "portal": {
-    "requiredFields": ["status", "cancelDeadline", "canCancel", "cancellationReason"]
+    "requiredFields": ["status", "cancelDeadline", "cancelable", "cancellationReason"]
   }
 }
